@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>💗</title>
+  <style>
+    :root{
+      --bg:#050505;
+      --pink:#ff4d6d;
+      --pink2:#ff2e63;
+      --soft: rgba(255,255,255,.75);
+      --muted: rgba(255,255,255,.35);
+      --border: rgba(255, 46, 99, .35);
+      --panel: rgba(255, 46, 99, .06);
+    }
+
+    html, body { height:100%; margin:0; }
+    body{
+      background: var(--bg);
+      overflow:hidden;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      color: var(--soft);
+      user-select: none;
+    }
+
+    /* Canvas full-screen */
+    #heartCanvas{
+      position:fixed; inset:0;
+      width:100%; height:100%;
+      pointer-events:none;
+    }
+
+    /* Subtle scanline overlay */
+    .scanline{
+      position:fixed; inset:0;
+      pointer-events:none;
+      background:
+        linear-gradient(to bottom,
+          rgba(255,255,255,0.03) 0%,
+          rgba(255,255,255,0.00) 8%,
+          rgba(255,255,255,0.03) 16%);
+      background-size: 100% 6px;
+      mix-blend-mode: overlay;
+      opacity:.25;
+    }
+    .vignette{
+      position:fixed; inset:-20%;
+      pointer-events:none;
+      background: radial-gradient(ellipse at center, rgba(0,0,0,0) 0%, rgba(0,0,0,.65) 60%, rgba(0,0,0,.9) 100%);
+    }
+
+    /* Layout */
+    .center{
+      position:relative;
+      min-height:100vh;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding: 28px;
+    }
+
+    /* Console stage */
+    #consoleStage{
+      width: min(720px, 92vw);
+      line-height: 1.7;
+      font-size: clamp(13px, 1.7vw, 16px);
+    }
+    .row{ display:flex; gap:10px; align-items:baseline; }
+    .tag{ color: rgba(255, 173, 199, .55); }
+    .ok{ color: #43ff8f; }
+    .spacer{ height: 26px; }
+
+    /* Button */
+    .btn{
+      display:inline-flex;
+      align-items:center;
+      gap:10px;
+      padding: 12px 18px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: rgba(255, 200, 215, .95);
+      text-transform: uppercase;
+      letter-spacing: .18em;
+      font-size: 11px;
+      cursor:pointer;
+      transition: transform .15s ease, background .2s ease, color .2s ease;
+    }
+    .btn:hover{ background: rgba(255,46,99,.10); transform: translateY(-1px); }
+    .btn:active{ transform: translateY(0px); }
+    .hint{ font-size:10px; color: rgba(255,255,255,.20); margin-top:10px; }
+
+    /* Terminal cursor */
+    .cursor{
+      display:inline-block;
+      width:8px; height: 14px;
+      background: rgba(255,46,99,.7);
+      margin-left:6px;
+      vertical-align: -2px;
+      animation: blink 1s steps(2,end) infinite;
+    }
+    @keyframes blink{ 50%{ opacity:0; } }
+
+    /* Reveal stage overlay text */
+    #revealOverlay{
+      position: fixed;
+      inset:0;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      pointer-events:none;
+    }
+    .overlayBox{
+      pointer-events:auto;
+      text-align:center;
+      z-index: 5;
+      transform: translateY(-6px);
+      opacity:0;
+      transition: opacity 1.2s ease, transform 1.2s ease;
+    }
+    .overlayBox.show{
+      opacity:1;
+      transform: translateY(0px);
+    }
+    .glow{
+      color: rgba(255,46,99,.95);
+      text-shadow: 0 0 12px rgba(255,46,99,.25), 0 0 36px rgba(255,46,99,.20);
+      letter-spacing: .30em;
+      font-size: 18px;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .line{
+      width: 48px;
+      height: 1px;
+      background: rgba(255,46,99,.35);
+      margin: 0 auto 18px;
+    }
+    .miniBtn{
+      pointer-events:auto;
+      background: transparent;
+      border: none;
+      color: rgba(255,255,255,.22);
+      text-transform: uppercase;
+      letter-spacing: .18em;
+      font-size: 10px;
+      cursor:pointer;
+      transition: color .2s ease;
+    }
+    .miniBtn:hover{ color: rgba(255,255,255,.60); }
+
+    /* Tech overlays */
+    .hudTL, .hudBR{
+      position: fixed;
+      font-size: 10px;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,.10);
+      z-index: 4;
+      pointer-events:none;
+    }
+    .hudTL{ top: 20px; left: 20px; line-height: 1.5; }
+    .hudBR{ bottom: 20px; right: 20px; }
+  </style>
+</head>
+<body>
+  <canvas id="heartCanvas"></canvas>
+  <div class="scanline"></div>
+  <div class="vignette"></div>
+
+  <div class="center" id="root">
+    <!-- CONSOLE STAGE -->
+    <div id="consoleStage">
+      <div class="row">
+        <span class="tag">[system]</span>
+        <span id="typewriter"></span><span class="cursor" id="twCursor"></span>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="row">
+        <span>[status]</span>
+        <span id="status" style="min-width: 80px;"></span>
+      </div>
+
+      <div id="afterReady" style="display:none; margin-top: 28px;">
+        <p style="color: rgba(255,255,255,.25); font-style: italic; margin: 0 0 18px;">
+          &gt; One encrypted package found for you.
+        </p>
+
+        <button class="btn" id="decryptBtn" type="button">
+          🔒 <span>Decrypt Message</span> <span class="cursor" style="height:12px; width:6px;"></span>
+        </button>
+
+        <div class="hint">(o clicca ovunque)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- REVEAL OVERLAY -->
+  <div id="revealOverlay">
+    <div class="overlayBox" id="overlayBox">
+      <div class="glow">Decrypted</div>
+      <div class="line"></div>
+      <button class="miniBtn" id="reencryptBtn" type="button">Re-encrypt</button>
+    </div>
+  </div>
+
+  <div class="hudTL" id="hudTL" style="display:none;">
+    <div>ln: 420</div>
+    <div>id: 0xDEADBEEF</div>
+    <div>type: organic_emotion</div>
+  </div>
+  <div class="hudBR" id="hudBR" style="display:none;">heart_reveal // success</div>
+
+  <script>
+    /**
+     * Questa versione è un porting “single-file”.
+     * Il disegno del cuore riprende la logica del canvas e dell’equazione del cuore
+     * dal componente TextHeart.tsx del repo. [2](https://github.com/danilamisocenko-hue/heart/blob/main/src/components/TextHeart.tsx)
+     */
+
+    // ====== PERSONALIZZAZIONE VELOCE ======
+    // Puoi cambiare qui la frase che compone il cuore:
+    // Esempio: "ti amo giulia" (meglio minuscolo, sta più “pulito”)
+    const DEFAULT_TEXT = "ti amo giorgia";
+
+    // Permette di personalizzare dal link, es:
+    // ?text=ti%20amo%20Giulia
+    const params = new URLSearchParams(location.search);
+    const HEART_TEXT = (params.get("text") || DEFAULT_TEXT).toLowerCase();
+
+    // ====== UI STATE ======
+    const consoleStage = document.getElementById("consoleStage");
+    const typewriterEl = document.getElementById("typewriter");
+    const twCursor = document.getElementById("twCursor");
+    const statusEl = document.getElementById("status");
+    const afterReady = document.getElementById("afterReady");
+    const decryptBtn = document.getElementById("decryptBtn");
+
+    const revealOverlay = document.getElementById("revealOverlay");
+    const overlayBox = document.getElementById("overlayBox");
+    const reencryptBtn = document.getElementById("reencryptBtn");
+    const hudTL = document.getElementById("hudTL");
+    const hudBR = document.getElementById("hudBR");
+
+    let stage = "console";
+    let ready = false;
+
+    function setStage(next){
+      stage = next;
+      if(stage === "console"){
+        revealOverlay.style.display = "none";
+        hudTL.style.display = "none";
+        hudBR.style.display = "none";
+        consoleStage.style.display = "block";
+        overlayBox.classList.remove("show");
+      }else{
+        consoleStage.style.display = "none";
+        revealOverlay.style.display = "flex";
+        hudTL.style.display = "block";
+        hudBR.style.display = "block";
+        // Piccolo delay “cinematic”
+        setTimeout(()=> overlayBox.classList.add("show"), 900);
+      }
+    }
+
+    // Click ovunque: se ready -> reveal
+    document.addEventListener("click", (e)=>{
+      // evita doppio trigger se si clicca i bottoni
+      if(e.target === decryptBtn || e.target === reencryptBtn) return;
+      if(stage === "console" && ready) setStage("reveal");
+    });
+
+    decryptBtn.addEventListener("click", (e)=>{
+      e.stopPropagation();
+      if(ready) setStage("reveal");
+    });
+
+    reencryptBtn.addEventListener("click", (e)=>{
+      e.stopPropagation();
+      setStage("console");
+    });
+
+    // ====== TYPEWRITER ======
+    function typeWriter(text, delay=30){
+      return new Promise(resolve=>{
+        let i = 0;
+        function tick(){
+          if(i < text.length){
+            typewriterEl.textContent += text[i++];
+            setTimeout(tick, delay);
+          } else {
+            resolve();
+          }
+        }
+        tick();
+      });
+    }
+
+    (async function boot(){
+      typewriterEl.textContent = "";
+      statusEl.textContent = "";
+      afterReady.style.display = "none";
+      ready = false;
+
+      await typeWriter("Initializing heart.PROTOCOL_v2.0...", 30);
+      twCursor.style.display = "none";
+
+      // READY
+      setTimeout(()=>{
+        statusEl.innerHTML = '<span class="ok">READY</span>';
+        ready = true;
+        afterReady.style.display = "block";
+      }, 350);
+    })();
+
+    // ====== CANVAS HEART (da TextHeart.tsx → JS) ======
+    const canvas = document.getElementById("heartCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let points = [];
+    let start = null;
+    let rafId = null;
+
+    function resize(){
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      initPoints();
+    }
+
+    function initPoints(){
+      points = [];
+      const centerX = canvas.width / 2;
+      const centerY = canvas.height / 2;
+      const scale = Math.min(canvas.width, canvas.height) / 45;
+
+      // Outer outline (step ~0.05) come nel repo [2](https://github.com/danilamisocenko-hue/heart/blob/main/src/components/TextHeart.tsx)
+      for(let t=0; t < Math.PI*2; t += 0.05){
+        const x = 16 * Math.pow(Math.sin(t), 3);
+        const y = -(13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t));
+        points.push({
+          x: centerX + x*scale,
+          y: centerY + y*scale,
+          alpha: 0,
+          targetAlpha: 0.8 + Math.random()*0.2,
+          delay: Math.random()*2000
+        });
+      }
+
+      // Inner layers (s = 0.2..0.8 step 0.2) come nel repo [2](https://github.com/danilamisocenko-hue/heart/blob/main/src/components/TextHeart.tsx)
+      for(let s=0.2; s < 1; s += 0.2){
+        for(let t=0; t < Math.PI*2; t += 0.1){
+          const x = 16 * Math.pow(Math.sin(t), 3);
+          const y = -(13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t));
+          points.push({
+            x: centerX + x*scale*s,
+            y: centerY + y*scale*s,
+            alpha: 0,
+            targetAlpha: 0.4 + Math.random()*0.4,
+            delay: Math.random()*3000
+          });
+        }
+      }
+    }
+
+    function draw(time){
+      if(!start) start = time;
+      const elapsed = time - start;
+
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      const fontSize = 14;
+      ctx.font = `${fontSize}px "Fira Code", monospace`; // come nello stile del repo [2](https://github.com/danilamisocenko-hue/heart/blob/main/src/components/TextHeart.tsx)
+
+      for(const p of points){
+        if(elapsed > p.delay){
+          p.alpha += (p.targetAlpha - p.alpha) * 0.02;
+        }
+        ctx.fillStyle = `rgba(255, 77, 109, ${p.alpha})`; // colore coerente col repo [2](https://github.com/danilamisocenko-hue/heart/blob/main/src/components/TextHeart.tsx)
+        const w = ctx.measureText(HEART_TEXT).width;
+        ctx.fillText(HEART_TEXT, p.x - w/2, p.y);
+      }
+
+      rafId = requestAnimationFrame(draw);
+    }
+
+    window.addEventListener("resize", resize);
+    resize();
+    rafId = requestAnimationFrame(draw);
+  </script>
+</body>
+</html>
